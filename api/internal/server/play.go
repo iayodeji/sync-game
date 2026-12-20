@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -24,6 +25,18 @@ func (s *Server) handleInbound(ctx context.Context, in wa.Inbound, at time.Time)
 		first, err := s.Store.FirstSeen(ctx, in.ID)
 		if err != nil || !first {
 			return err
+		}
+	}
+	// A reply of "1", "2"… picks from the options last sent to this player.
+	if in.ReplyID == "" {
+		if n, err := strconv.Atoi(strings.TrimSpace(in.Text)); err == nil && n >= 1 && n <= 10 {
+			ids, err := s.Store.Menu(ctx, in.From)
+			if err != nil {
+				return err
+			}
+			if n <= len(ids) {
+				in.ReplyID = ids[n-1]
+			}
 		}
 	}
 	player := game.Player{ID: in.From, Name: displayName(in.Name, in.From)}
@@ -104,17 +117,21 @@ func (s *Server) inRoom(ctx context.Context, code string, in wa.Inbound, p game.
 		if i < 0 {
 			return game.Effects{}, nil
 		}
-		if strings.HasPrefix(in.ReplyID, "a:") || strings.HasPrefix(in.ReplyID, "g:") {
-			return r.Pick(i, in.ReplyID, s.Cfg, at), nil
-		}
+		// In a Snap round any reply counts, even a number or a stale button.
 		if fx, used := r.Reply(i, at); used {
 			return fx, nil
+		}
+		if strings.HasPrefix(in.ReplyID, "a:") || strings.HasPrefix(in.ReplyID, "g:") {
+			return r.Pick(i, in.ReplyID, s.Cfg, at), nil
 		}
 		switch r.Phase {
 		case game.PhaseWaiting:
 			nudge = fmt.Sprintf("Still waiting for your friend to join *%s*. Forward them this link:\n%s\n\nSend *stop* to cancel.", r.Code, game.InviteLink(s.Cfg, r.Code))
 		case game.PhaseReadMe:
-			nudge = "Tap one of the buttons above to answer. Send *stop* to end the game."
+			nudge = "Reply with the number of your answer. Send *stop* to end the game."
+			if !s.TextMode {
+				nudge = "Tap one of the buttons above to answer. Send *stop* to end the game."
+			}
 		case game.PhaseReveal:
 			nudge = "Next round is on its way."
 		}

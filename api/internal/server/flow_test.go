@@ -76,7 +76,7 @@ func setup(t *testing.T) (*Server, *recorder) {
 		t.Fatal(err)
 	}
 	t.Cleanup(st.Pool.Close)
-	if _, err := st.Pool.Exec(ctx, `truncate rooms, active_players, inbox, outbox, timers, dev_messages restart identity cascade`); err != nil {
+	if _, err := st.Pool.Exec(ctx, `truncate rooms, active_players, inbox, outbox, timers, dev_messages, menus restart identity cascade`); err != nil {
 		t.Fatal(err)
 	}
 	rec := &recorder{msgs: map[string][]game.Message{}}
@@ -211,4 +211,40 @@ func lastID(t *testing.T, s *Server, phone string) string {
 		t.Fatal(err)
 	}
 	return id
+}
+
+// TestNumberedRepliesOverDatabase plays with plain-number replies, as players
+// do on Rimbra's WhatsApp, which can't show buttons.
+func TestNumberedRepliesOverDatabase(t *testing.T) {
+	s, rec := setup(t)
+	s.TextMode = true
+	say(t, s, tolu, "Tolu", "hi", "")
+	rec.waitFor(t, tolu, "the deck menu", func(m game.Message) bool { return m.Kind == "list" })
+	time.Sleep(100 * time.Millisecond) // menu is saved as the message is sent
+	say(t, s, tolu, "Tolu", "2", "")   // 2 = Naija Life
+	invite := rec.waitFor(t, tolu, "an invite", func(m game.Message) bool { return strings.Contains(m.Body, "wa.me/") })
+	if !strings.Contains(rec.all(tolu)[1].Body, "Naija Life") {
+		t.Fatalf("2 did not pick Naija Life: %q", rec.all(tolu)[1].Body)
+	}
+	code := invite.Body[len(invite.Body)-4:]
+	say(t, s, dami, "Dami", "join "+code, "")
+	for _, p := range []string{tolu, dami} {
+		rec.waitFor(t, p, "round 1", func(m game.Message) bool { return strings.Contains(m.Body, "Round 1 of 8") })
+	}
+	time.Sleep(100 * time.Millisecond)
+	say(t, s, tolu, "", "1", "")
+	say(t, s, dami, "", "1", "")
+	for _, p := range []string{tolu, dami} {
+		rec.waitFor(t, p, "the guess prompt", func(m game.Message) bool { return strings.Contains(m.Body, "Now guess") })
+	}
+	time.Sleep(100 * time.Millisecond)
+	say(t, s, tolu, "", "1", "")
+	say(t, s, dami, "", "3", "")
+	rec.waitFor(t, dami, "the reveal", func(m game.Message) bool { return strings.Contains(m.Body, "Round 1 · Reveal") })
+	room, _ := s.Store.Room(context.Background(), code)
+	if room.Players[0].Score != 3 || room.Players[1].Score != 1 {
+		t.Fatalf("scores %d %d", room.Players[0].Score, room.Players[1].Score)
+	}
+	// A typed number that isn't an option gets a nudge, not a crash.
+	say(t, s, tolu, "", "9", "")
 }

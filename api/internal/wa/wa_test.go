@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"syncgame/api/internal/game"
 )
@@ -70,5 +71,57 @@ func TestPayloadShapes(t *testing.T) {
 	txt := Payload("1", game.Message{Kind: "text", Body: "hi"})
 	if txt["type"] != "text" {
 		t.Fatalf("text payload %v", txt)
+	}
+}
+
+func TestRenderTextNumbersOptions(t *testing.T) {
+	got := RenderText(game.Message{Kind: "buttons", Body: "*Round 1*\nParty jollof or home jollof?",
+		Buttons: []game.Button{{ID: "a:1:0", Title: "Party jollof"}, {ID: "a:1:1", Title: "Home jollof"}, {ID: "a:1:2", Title: "Both"}}})
+	want := "*Round 1*\nParty jollof or home jollof?\n\n*1* · Party jollof\n*2* · Home jollof\n*3* · Both\n\n_Reply with a number._"
+	if got != want {
+		t.Fatalf("got\n%s\nwant\n%s", got, want)
+	}
+	if ids := OptionIDs(game.Message{Kind: "list", Rows: []game.Row{{ID: "deck:a"}, {ID: "deck:b"}}}); len(ids) != 2 || ids[1] != "deck:b" {
+		t.Fatalf("ids %v", ids)
+	}
+	if RenderText(game.Message{Kind: "text", Body: "hi"}) != "hi" {
+		t.Fatal("plain text changed")
+	}
+}
+
+func TestValidRimbraSignature(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	ts := "1800000000"
+	body := []byte(`{"event":"message.received"}`)
+	mac := hmac.New(sha256.New, []byte("whsec_test"))
+	mac.Write([]byte(ts + "." + string(body)))
+	sig := "sha256=" + hex.EncodeToString(mac.Sum(nil))
+	if !ValidRimbraSignature("whsec_test", body, ts, sig, now) {
+		t.Fatal("valid signature rejected")
+	}
+	if ValidRimbraSignature("whsec_test", body, ts, sig, now.Add(10*time.Minute)) {
+		t.Fatal("old timestamp accepted")
+	}
+	if ValidRimbraSignature("whsec_other", body, ts, sig, now) || ValidRimbraSignature("", body, ts, sig, now) {
+		t.Fatal("wrong secret accepted")
+	}
+	if ValidRimbraSignature("whsec_test", []byte(`{"event":"x"}`), ts, sig, now) {
+		t.Fatal("changed body accepted")
+	}
+}
+
+func TestRimbraInboundShapes(t *testing.T) {
+	for _, raw := range []string{
+		`{"event":"message.received","data":{"id":"m1","from":"+2348011111111","name":"Tolu","text":"2"}}`,
+		`{"event":"message.received","data":{"message_id":"m1","contact":{"phone":"2348011111111","name":"Tolu"},"content":{"text":"2"}}}`,
+	} {
+		var ev RimbraEvent
+		if err := json.Unmarshal([]byte(raw), &ev); err != nil {
+			t.Fatal(err)
+		}
+		in, ok := ev.Inbound()
+		if !ok || in.From != "2348011111111" || in.Text != "2" || in.Name != "Tolu" || in.ID != "m1" {
+			t.Fatalf("%s -> %+v", raw, in)
+		}
 	}
 }

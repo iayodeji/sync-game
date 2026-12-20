@@ -47,6 +47,12 @@ func (s *Server) RunSender(ctx context.Context) {
 			msgs := byPhone[phone]
 			wg.Go(func() {
 				for _, o := range msgs {
+					// Remember numbered options so a reply like "2" can be understood.
+					if ids := wa.OptionIDs(o.Msg); len(ids) > 0 {
+						if err := s.Store.SaveMenu(ctx, o.To, ids); err != nil {
+							s.Log.Warn("save menu", "err", err)
+						}
+					}
 					sendCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
 					id, err := s.Sender.Send(sendCtx, o.To, o.Msg)
 					cancel()

@@ -84,16 +84,35 @@ The database tests empty Sync's tables first, so point them at a throwaway datab
 
 ## Connecting real WhatsApp
 
-1. In Meta for Developers, create an app with the WhatsApp product and a phone number.
-2. Set these on the app (see `.env.example`): `WA_PHONE_NUMBER_ID`, `WA_TOKEN` (a permanent system-user token),
-   `WA_APP_SECRET`, `WA_VERIFY_TOKEN` (any string you choose), `WA_BOT_NUMBER` (digits only), `WEB_URL`.
-   Leave `DEV_SIMULATOR` unset.
-3. Webhook URL: `https://<app address>/webhook/whatsapp`, verify token = `WA_VERIFY_TOKEN`. Subscribe to **messages**.
-4. Set `NEXT_PUBLIC_WA_NUMBER` too (used when the site is built) so the "Play" buttons open WhatsApp. Without it they
-   open the simulator.
+Sync works with either of two WhatsApp providers. It picks one from the variables you set.
 
-Players start by messaging the bot first, so every reply happens inside WhatsApp's 24-hour service window and no
-message templates are needed.
+### Rimbra's WhatsApp (in use)
+
+Rimbra links an ordinary number by QR code and sends text only, so every set of options is sent as a numbered list
+and players reply **1**, **2** or **3**. The server remembers the last options it sent each player.
+
+1. In Rimbra, link a number under **Social notifications → Numbers**. Use a spare number: a linked number can be
+   banned by WhatsApp, as with any unofficial client.
+2. Set `RIMBRA_WHATSAPP_KEY` (Social notifications → API) and `WA_BOT_NUMBER` (the linked number, digits only).
+3. Add a webhook endpoint at `https://<app address>/webhook/rimbra` for **message.received** and **message.sent**,
+   and set its signing secret as `RIMBRA_WEBHOOK_SECRET`.
+4. Remove `DEV_SIMULATOR`.
+
+Rimbra reports when a message is handed to WhatsApp (message.sent), not when it reaches the phone, so Snap times
+start from that moment.
+
+### Meta's WhatsApp Cloud API
+
+Official, with tap buttons. Used when no Rimbra key is set.
+
+1. In Meta for Developers, create an app with the WhatsApp product and a phone number.
+2. Set `WA_PHONE_NUMBER_ID`, `WA_TOKEN` (a permanent system-user token), `WA_APP_SECRET`, `WA_VERIFY_TOKEN` (any
+   string you choose) and `WA_BOT_NUMBER` (digits only). Remove `DEV_SIMULATOR`.
+3. Webhook URL: `https://<app address>/webhook/whatsapp`, verify token = `WA_VERIFY_TOKEN`. Subscribe to **messages**.
+
+With either provider, set `NEXT_PUBLIC_WA_NUMBER` too (used when the site is built) so the "Play" buttons open
+WhatsApp. Without it they open the simulator. Players message the bot first, so replies stay inside WhatsApp's
+24-hour window and no templates are needed.
 
 ## Deploying to Rimbra
 
@@ -109,8 +128,7 @@ Notes:
 
 - The server runs its message sender and Snap timers itself, so it should run as **one always-on instance**. More
   instances are safe (queue rows are claimed with `SKIP LOCKED`); scale-to-zero would delay Snap timers.
-- Rimbra's own WhatsApp API links a number like WhatsApp Web and sends text and media only. Sync needs reply buttons,
-  so it uses Meta's Cloud API.
+- Sync uses Rimbra's own WhatsApp (numbered replies); see "Connecting real WhatsApp".
 - Later, the outbox and timer workers are the natural pieces to move onto Rimbra Queues and Functions.
 
 ## What the live room shows

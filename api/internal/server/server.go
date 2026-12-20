@@ -28,10 +28,15 @@ type Server struct {
 	AppSecret    string
 	VerifyToken  string
 	DevSimulator bool
-	CORSOrigin   string
-	WebDir       string // exported website to serve at /, if set
-	Log          *slog.Logger
-	Hub          *Hub
+	// TextMode: the WhatsApp provider can't show buttons, so options are
+	// numbered (Rimbra's WhatsApp).
+	TextMode bool
+	// RimbraWebhookSecret verifies Rimbra WhatsApp webhooks (whsec_…).
+	RimbraWebhookSecret string
+	CORSOrigin          string
+	WebDir              string // exported website to serve at /, if set
+	Log                 *slog.Logger
+	Hub                 *Hub
 }
 
 // rng returns a fresh generator; math/rand/v2's top-level functions are
@@ -49,9 +54,10 @@ func (s *Server) Routes() http.Handler {
 	})
 	mux.HandleFunc("GET /webhook/whatsapp", s.verifyWebhook)
 	mux.HandleFunc("POST /webhook/whatsapp", s.receiveWebhook)
+	mux.HandleFunc("POST /webhook/rimbra", s.receiveRimbra)
 	mux.HandleFunc("GET /api/decks", s.listDecks)
 	mux.HandleFunc("GET /api/config", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{"simulator": s.DevSimulator, "bot_number": s.Cfg.BotNumber})
+		writeJSON(w, http.StatusOK, map[string]any{"simulator": s.DevSimulator, "bot_number": s.Cfg.BotNumber, "numbered": s.TextMode})
 	})
 	mux.HandleFunc("GET /api/rooms/{code}", s.getRoom)
 	mux.HandleFunc("GET /api/rooms/{code}/events", s.roomEvents)
@@ -122,6 +128,53 @@ func (s *Server) receiveWebhook(w http.ResponseWriter, r *http.Request) {
 		// Ask WhatsApp to retry; handled messages are skipped by their ID.
 		http.Error(w, "retry", http.StatusInternalServerError)
 		return
+	}
+	w.WriteHeader(http.StatusOK)
+}
+
+// receiveRimbra handles Rimbra WhatsApp webhooks: incoming messages, and
+// message.sent receipts (used to start Snap timers).
+func (s *Server) receiveRimbra(w http.ResponseWriter, r *http.Request) {
+	at := time.Now()
+	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil {
+		http.Error(w, "bad body", http.StatusBadRequest)
+		return
+	}
+	if !wa.ValidRimbraSignature(s.RimbraWebhookSecret, body, r.Header.Get("X-Rimbra-Timestamp"), r.Header.Get("X-Rimbra-Signature"), at) {
+		http.Error(w, "bad signature", http.StatusUnauthorized)
+		return
+	}
+	var ev wa.RimbraEvent
+	if err := json.Unmarshal(body, &ev); err != nil {
+		http.Error(w, "bad json", http.StatusBadRequest)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	defer cancel()
+	switch ev.Event {
+	case "message.received":
+		in, ok := ev.Inbound()
+		if !ok {
+			s.Log.Warn("rimbra message without a sender", "fields", ev.Keys())
+			break
+		}
+		if in.ID == "" {
+			in.ID = "rimbra-" + r.Header.Get("X-Rimbra-Timestamp") + "-" + in.From
+		}
+		if err := s.handleInbound(ctx, in, at); err != nil {
+			s.Log.Error("inbound", "err", err)
+			http.Error(w, "retry", http.StatusInternalServerError)
+			return
+		}
+	case "message.sent":
+		if id := ev.MessageID(); id != "" {
+			if err := s.handleStatus(ctx, wa.Status{MessageID: id, Status: "delivered"}, at); err != nil {
+				s.Log.Error("status", "err", err)
+			}
+		}
+	case "message.failed":
+		s.Log.Warn("rimbra could not send a message", "id", ev.MessageID(), "error", ev.Data["error"])
 	}
 	w.WriteHeader(http.StatusOK)
 }

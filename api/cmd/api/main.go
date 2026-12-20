@@ -55,13 +55,23 @@ func run(log *slog.Logger) error {
 		Log:          log,
 		Hub:          server.NewHub(),
 	}
-	if dev {
+	rimbraKey := env("RIMBRA_WHATSAPP_KEY", "")
+	switch {
+	case dev:
 		srv.Sender = server.DevSender{S: srv}
 		log.Warn("DEV_SIMULATOR=1: messages go to the browser simulator, not WhatsApp")
-	} else {
+	case rimbraKey != "":
+		srv.RimbraWebhookSecret = env("RIMBRA_WEBHOOK_SECRET", "")
+		if srv.RimbraWebhookSecret == "" {
+			return errors.New("RIMBRA_WEBHOOK_SECRET is required with RIMBRA_WHATSAPP_KEY (the whsec_ secret of the webhook endpoint)")
+		}
+		srv.Sender = wa.NewRimbra(rimbraKey, env("RIMBRA_WHATSAPP_FROM", ""))
+		srv.TextMode = true
+		log.Info("WhatsApp via Rimbra: options are sent as numbered replies")
+	default:
 		id, token := env("WA_PHONE_NUMBER_ID", ""), env("WA_TOKEN", "")
 		if id == "" || token == "" || srv.AppSecret == "" || srv.VerifyToken == "" {
-			return errors.New("WA_PHONE_NUMBER_ID, WA_TOKEN, WA_APP_SECRET and WA_VERIFY_TOKEN are required (or set DEV_SIMULATOR=1)")
+			return errors.New("set RIMBRA_WHATSAPP_KEY (Rimbra), or WA_PHONE_NUMBER_ID, WA_TOKEN, WA_APP_SECRET and WA_VERIFY_TOKEN (Meta), or DEV_SIMULATOR=1")
 		}
 		srv.Sender = wa.NewCloud(id, token, env("WA_API_VERSION", "v21.0"))
 	}

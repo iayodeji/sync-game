@@ -69,6 +69,11 @@ create table if not exists dev_messages (
   created_at timestamptz not null default now()
 );
 create index if not exists dev_messages_phone on dev_messages (phone, id);
+create table if not exists menus (
+  phone text primary key,
+  ids jsonb not null,
+  updated_at timestamptz not null default now()
+);
 `
 
 var ErrNotFound = errors.New("not found")
@@ -384,6 +389,31 @@ func (s *Store) NextTimer(ctx context.Context) (time.Time, bool) {
 		return time.Time{}, false
 	}
 	return at, !at.IsZero()
+}
+
+// ---- numbered replies ----
+
+// SaveMenu remembers the options last offered to a phone, so a reply of "2"
+// can be read as the second option.
+func (s *Store) SaveMenu(ctx context.Context, phone string, ids []string) error {
+	raw, _ := json.Marshal(ids)
+	_, err := s.Pool.Exec(ctx, `insert into menus (phone, ids) values ($1, $2)
+		on conflict (phone) do update set ids = excluded.ids, updated_at = now()`, phone, raw)
+	return err
+}
+
+// Menu returns the options last offered to a phone, or nil.
+func (s *Store) Menu(ctx context.Context, phone string) ([]string, error) {
+	var raw []byte
+	err := s.Pool.QueryRow(ctx, `select ids from menus where phone = $1`, phone).Scan(&raw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	return ids, json.Unmarshal(raw, &ids)
 }
 
 // ---- dev simulator ----

@@ -24,7 +24,10 @@ func TestSiteHandler(t *testing.T) {
 	write("ink/heart.svg", "<svg/>")
 	h := siteHandler(dir)
 
-	cases := []struct{ path, body string; code int }{
+	cases := []struct {
+		path, body string
+		code       int
+	}{
 		{"/", "home", 200},
 		{"/play", "sim", 200},
 		{"/r/K7Q2", "room", 200},
