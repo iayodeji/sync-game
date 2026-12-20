@@ -40,7 +40,7 @@ export function Versus() {
             <div className="who">{x.name}</div>
             <div className="pts">Rating {Math.round(ratings[0].rating)}</div>
           </div>
-          <img src="/ink/clash.svg" alt="" style={{ width: 120, height: "auto" }} />
+          <img className="vs-art" src="/ink/clash.svg" alt="" />
           <div className="player right">
             <Link className="uni" href={`/u/${y.id}`} style={{ textDecoration: "none", color: "inherit" }}>{y.short}</Link>
             <div className="who">{y.name}</div>

@@ -37,9 +37,9 @@ export function UniPage() {
           <span className="kicker">{uni.kind} university · {uni.state}</span>
           <h1>{uni.short}</h1>
           <p className="muted">{uni.name}</p>
-          <div className="actions" style={{ marginTop: 6 }}>
+          <div className="pills" style={{ marginTop: 6 }}>
             <span className="pill">Rating <strong className="mono">{Math.round(r.rating)}</strong></span>
-            <span className="pill">{r.games} games</span>
+            <span className="pill">{r.games} game{r.games === 1 ? "" : "s"}</span>
             <span className="pill">{r.wins}W · {r.draws}D · {r.losses}L</span>
             {r.games > 0 && <span className="pill">{winPct(r)}% win</span>}
           </div>

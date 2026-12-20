@@ -10,7 +10,7 @@ export function Header() {
       <nav className="nav" aria-label="Main">
         <Link href="/#play">Play</Link>
         <Link href="/#table">The table</Link>
-        <Link href="/#rivalries">Rivalries</Link>
+        <Link href="/#rivalries" className="hide-sm">Rivalries</Link>
       </nav>
     </header>
   );

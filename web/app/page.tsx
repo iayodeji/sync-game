@@ -60,15 +60,20 @@ export default function Home() {
       <Header />
       <main>
         <section className="hero" id="play">
-          <div>
-            <span className="kicker">Nigeria&apos;s university quiz war</span>
-            <h1 style={{ marginTop: 10 }}>
-              Which uni get <em>sense</em> pass? Settle it.
-            </h1>
-            <p className="lede">
-              Pick your school. You&apos;re matched with a student from another uni for five quick questions. Win, and
-              your university climbs the table. Lose, and your rivals do.
-            </p>
+          <div className="hero-col">
+            <div className="hero-text">
+              <span className="kicker">Nigeria&apos;s university quiz war</span>
+              <div className="hero-art sm" aria-hidden="true">
+                <img className="clash" src="/ink/clash.svg" alt="" />
+              </div>
+              <h1>
+                Which uni get <em>sense</em> pass? Settle it.
+              </h1>
+              <p className="lede">
+                Pick your school. You&apos;re matched with a student from another uni for five quick questions. Win, and
+                your university climbs the table. Lose, and your rivals do.
+              </p>
+            </div>
             <div className="card join">
               {meta ? (
                 <>
@@ -95,7 +100,7 @@ export default function Home() {
                   {error && <p className="error" role="alert">{error}</p>}
                   <div className="stats-line">
                     <span><span className="dot live" aria-hidden="true" /> {meta.totals.online} playing now</span>
-                    <span>{meta.totals.matches.toLocaleString()} uni-vs-uni games played</span>
+                    <span>{meta.totals.matches.toLocaleString()} uni-vs-uni game{meta.totals.matches === 1 ? "" : "s"} played</span>
                   </div>
                 </>
               ) : (
@@ -103,7 +108,7 @@ export default function Home() {
               )}
             </div>
           </div>
-          <div className="hero-art" aria-hidden="true">
+          <div className="hero-art lg" aria-hidden="true">
             <img className="clash" src="/ink/clash.svg" alt="" />
             <img className="cap" src="/ink/mortarboard.svg" alt="" />
           </div>
@@ -166,7 +171,7 @@ function RankTable({ rows, unis, mine, start, compact }: { rows: Ranking[]; unis
           {start && <th scope="col">#</th>}
           <th scope="col">University</th>
           <th scope="col" className="num">Rating</th>
-          {!compact && <th scope="col" className="num">Games</th>}
+          {!compact && <th scope="col" className="num hide-sm">Games</th>}
           <th scope="col" className="num">Win %</th>
         </tr>
       </thead>
@@ -181,7 +186,7 @@ function RankTable({ rows, unis, mine, start, compact }: { rows: Ranking[]; unis
               </Link>
             </td>
             <td className="num">{Math.round(r.rating)}</td>
-            {!compact && <td className="num">{r.games}</td>}
+            {!compact && <td className="num hide-sm">{r.games}</td>}
             <td className="num">{winPct(r)}%</td>
           </tr>
         ))}
