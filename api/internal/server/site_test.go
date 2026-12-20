@@ -17,7 +17,8 @@ func TestSiteHandler(t *testing.T) {
 		os.WriteFile(full, []byte(body), 0o644)
 	}
 	write("index.html", "home")
-	write("r.html", "room")
+	write("u.html", "uni")
+	write("vs.html", "rivalry")
 	write("play.html", "sim")
 	write("404.html", "missing")
 	write("_next/static/app.js", "js")
@@ -30,7 +31,8 @@ func TestSiteHandler(t *testing.T) {
 	}{
 		{"/", "home", 200},
 		{"/play", "sim", 200},
-		{"/r/K7Q2", "room", 200},
+		{"/u/unilag", "uni", 200},
+		{"/vs/ui/unilag", "rivalry", 200},
 		{"/ink/heart.svg", "<svg/>", 200},
 		{"/_next/static/app.js", "js", 200},
 		{"/nope", "missing", 404},

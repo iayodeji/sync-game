@@ -9,8 +9,8 @@ import (
 )
 
 // siteHandler serves the exported website (web/out) so the site and the API
-// share one address. /r/CODE is answered with the single live-room page, which
-// reads the code from the address.
+// share one address. Pages with an ID in the address (/u/ID, /vs/X/Y, /c/RUN,
+// /m/MATCH) are answered with one page each, which reads the ID in the browser.
 func siteHandler(dir string) http.Handler {
 	if dir == "" {
 		return http.NotFoundHandler()
@@ -21,8 +21,14 @@ func siteHandler(dir string) http.Handler {
 		switch {
 		case p == "/":
 			file = "index.html"
-		case strings.HasPrefix(p, "/r/") || p == "/r":
-			file = "r.html"
+		case strings.HasPrefix(p, "/u/"):
+			file = "u.html"
+		case strings.HasPrefix(p, "/vs/"):
+			file = "vs.html"
+		case strings.HasPrefix(p, "/c/"):
+			file = "c.html"
+		case strings.HasPrefix(p, "/m/"):
+			file = "m.html"
 		default:
 			file = strings.TrimPrefix(p, "/")
 		}

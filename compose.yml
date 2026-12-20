@@ -1,6 +1,6 @@
-# Local stack: Postgres and the Sync app (website + API in one image), with
-# the WhatsApp simulator switched on. Open http://localhost:8080/play.
-name: sync-game
+# Local stack: Postgres and Rep Your Uni (website + API in one image).
+# Open http://localhost:8080.
+name: rep-your-uni
 
 services:
   db:
@@ -19,8 +19,6 @@ services:
     build: .
     environment:
       DATABASE_URL: postgres://sync:sync@db:5432/sync?sslmode=disable
-      WEB_URL: http://localhost:8080
-      DEV_SIMULATOR: "1"
     ports: ["127.0.0.1:8080:8080"]
     depends_on:
       db: { condition: service_healthy }

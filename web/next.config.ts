@@ -11,7 +11,10 @@ const config: NextConfig = dev
       async rewrites() {
         return [
           { source: "/api/:path*", destination: `${apiURL}/api/:path*` },
-          { source: "/r/:code", destination: "/r" },
+          { source: "/u/:id", destination: "/u" },
+          { source: "/vs/:x/:y", destination: "/vs" },
+          { source: "/c/:run", destination: "/c" },
+          { source: "/m/:id", destination: "/m" },
         ];
       },
     }
