@@ -29,6 +29,8 @@ func siteHandler(dir string) http.Handler {
 			file = "c.html"
 		case strings.HasPrefix(p, "/m/"):
 			file = "m.html"
+		case strings.HasPrefix(p, "/p/"):
+			file = "p.html"
 		default:
 			file = strings.TrimPrefix(p, "/")
 		}

@@ -140,16 +140,19 @@ func (s *Store) View(ctx context.Context, matchID, playerID string) (*View, erro
 // ---- rankings and rivalries ----
 
 type Ranking struct {
-	Uni    string  `json:"uni"`
-	Rating float64 `json:"rating"`
-	Games  int     `json:"games"`
-	Wins   int     `json:"wins"`
-	Draws  int     `json:"draws"`
-	Losses int     `json:"losses"`
+	Uni     string  `json:"uni"`
+	Players int     `json:"players"`
+	Rating  float64 `json:"rating"`
+	Games   int     `json:"games"`
+	Wins    int     `json:"wins"`
+	Draws   int     `json:"draws"`
+	Losses  int     `json:"losses"`
 }
 
 func (s *Store) Rankings(ctx context.Context) ([]Ranking, error) {
-	rows, err := s.Pool.Query(ctx, `select uni, rating, games, wins, draws, losses from uni_ratings order by rating desc, games desc`)
+	rows, err := s.Pool.Query(ctx, `select r.uni, r.rating, r.games, r.wins, r.draws, r.losses,
+		(select count(*) from players p where p.uni = r.uni)
+		from uni_ratings r order by r.rating desc, r.games desc`)
 	if err != nil {
 		return nil, err
 	}
@@ -157,7 +160,7 @@ func (s *Store) Rankings(ctx context.Context) ([]Ranking, error) {
 	out := []Ranking{}
 	for rows.Next() {
 		var r Ranking
-		if err := rows.Scan(&r.Uni, &r.Rating, &r.Games, &r.Wins, &r.Draws, &r.Losses); err != nil {
+		if err := rows.Scan(&r.Uni, &r.Rating, &r.Games, &r.Wins, &r.Draws, &r.Losses, &r.Players); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -169,6 +172,7 @@ func (s *Store) Ranking(ctx context.Context, uni string) Ranking {
 	r := Ranking{Uni: uni, Rating: quiz.StartRating}
 	_ = s.Pool.QueryRow(ctx, `select rating, games, wins, draws, losses from uni_ratings where uni = $1`, uni).
 		Scan(&r.Rating, &r.Games, &r.Wins, &r.Draws, &r.Losses)
+	_ = s.Pool.QueryRow(ctx, `select count(*) from players where uni = $1`, uni).Scan(&r.Players)
 	return r
 }
 

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiError, getMeta, uniMap, type AnswerResult, type MatchView, type Shown, type Uni } from "@/lib/api";
+import { api, ApiError, getMeta, uniMap, whatsapp, type AnswerResult, type MatchView, type Shown, type Uni } from "@/lib/api";
 
 const FALLBACK_AFTER_MS = 8000;
 const FEEDBACK_MS = 1100;
@@ -83,7 +83,7 @@ export function Arena() {
     }
     if (view.status === "waiting") {
       setPhase("waiting");
-      if (!fellBack.current) {
+      if (!fellBack.current && view.mode !== "room") {
         const t = setTimeout(() => {
           fellBack.current = true;
           api<MatchView>(`/match/${view.id}/fallback`, { body: {} }).then(setView).catch(() => {});
@@ -164,7 +164,7 @@ export function Arena() {
         <Side
           right
           label={them ? name(them.uni) : view?.mode === "solo" ? "—" : "?"}
-          who={them ? them.name || (view?.mode === "ghost" ? "Earlier player" : view?.mode === "friend" ? "Your challenger" : "Rival") : view?.mode === "solo" ? "No rival online" : "Searching…"}
+          who={them ? them.name || (view?.mode === "ghost" ? "Earlier player" : view?.mode === "friend" ? "Your challenger" : view?.mode === "room" ? "Your friend" : "Rival") : view?.mode === "solo" ? "No rival online" : view?.mode === "room" ? "Waiting for friend…" : "Searching…"}
           side={them}
           total={view?.total ?? 5}
         />
@@ -172,7 +172,9 @@ export function Arena() {
 
       {phase === "loading" && <div className="card waiting"><p className="muted">Loading the match…</p></div>}
 
-      {phase === "waiting" && (
+      {phase === "waiting" && view?.mode === "room" && <RoomWaiting id={view.id} short={name(you?.uni)} />}
+
+      {phase === "waiting" && view?.mode !== "room" && (
         <div className="card waiting">
           <img className="bob" src="/ink/clash.svg" alt="" />
           <h2>Finding a rival from another uni…</h2>
@@ -219,6 +221,36 @@ export function Arena() {
         </div>
       )}
     </main>
+  );
+}
+
+// RoomWaiting shows the link to send a friend while the room waits for them.
+function RoomWaiting({ id, short }: { id: string; short: string }) {
+  const [copied, setCopied] = useState(false);
+  const url = typeof window !== "undefined" ? `${window.location.origin}/p/${id}` : "";
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      /* clipboard blocked: the link is still shown */
+    }
+  }
+  return (
+    <div className="card waiting">
+      <img src="/ink/pennant.svg" alt="" style={{ width: 120 }} />
+      <h2>Send this to your friend</h2>
+      <p className="muted">The match starts the moment they open the link and pick their uni. Keep this page open.</p>
+      <div className="actions" style={{ width: "100%" }}>
+        <a className="btn btn-green" href={whatsapp(`Oya, come and play me on Rep Your Uni. Let's see who sabi pass between your uni and ${short}: ${url}`)} target="_blank" rel="noreferrer">
+          Send on WhatsApp
+        </a>
+        <button className="btn btn-line" type="button" onClick={copy}>{copied ? "Link copied" : "Copy link"}</button>
+      </div>
+      <p className="muted mono" style={{ fontSize: 13, overflowWrap: "anywhere" }}>{url}</p>
+      <p className="muted" style={{ fontSize: 13 }}><span className="dot live" aria-hidden="true" /> Waiting for your friend…</p>
+    </div>
   );
 }
 

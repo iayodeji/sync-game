@@ -48,6 +48,10 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/me", s.getMe)
 	mux.HandleFunc("POST /api/me", s.setMe)
 	mux.HandleFunc("POST /api/play", s.play)
+	mux.HandleFunc("POST /api/rooms", s.openRoom)
+	mux.HandleFunc("GET /api/rooms/{id}", s.getRoom)
+	mux.HandleFunc("POST /api/rooms/{id}/join", s.joinRoom)
+	mux.HandleFunc("GET /api/invite/{code}", s.invite)
 	mux.HandleFunc("POST /api/match/{id}/fallback", s.fallback)
 	mux.HandleFunc("POST /api/match/{id}/next", s.next)
 	mux.HandleFunc("POST /api/match/{id}/answer", s.answer)
@@ -166,6 +170,7 @@ func (s *Server) setMe(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Uni  string `json:"uni"`
 		Name string `json:"name"`
+		Ref  string `json:"ref"` // invite code of whoever brought them
 	}
 	if err := readJSON(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, "bad request")
@@ -180,7 +185,8 @@ func (s *Server) setMe(w http.ResponseWriter, r *http.Request) {
 		p = store.Player{ID: store.NewID(12)}
 	}
 	p.Uni, p.Name = in.Uni, cleanName(in.Name)
-	if err := s.Store.SavePlayer(r.Context(), p); err != nil {
+	p, err := s.Store.SavePlayer(r.Context(), p, strings.ToLower(strings.TrimSpace(in.Ref)))
+	if err != nil {
 		s.storeErr(w, err)
 		return
 	}
@@ -212,6 +218,68 @@ func (s *Server) play(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"match": id})
+}
+
+func (s *Server) openRoom(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.player(r)
+	if !ok {
+		fail(w, http.StatusUnauthorized, "pick your university first")
+		return
+	}
+	var in struct {
+		Category string `json:"category"`
+	}
+	if err := readJSON(r, &in); err != nil || !quiz.ValidCategory(in.Category) {
+		fail(w, http.StatusBadRequest, "pick a category")
+		return
+	}
+	if !s.allowStart(p.ID) {
+		fail(w, http.StatusTooManyRequests, "easy! take a short break and play again")
+		return
+	}
+	id, err := s.Store.OpenRoom(r.Context(), p, in.Category, quiz.NewSet(in.Category, rng()))
+	if err != nil {
+		s.storeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"match": id})
+}
+
+func (s *Server) getRoom(w http.ResponseWriter, r *http.Request) {
+	ri, err := s.Store.Room(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.storeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, ri)
+}
+
+func (s *Server) joinRoom(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.player(r)
+	if !ok {
+		fail(w, http.StatusUnauthorized, "pick your university first")
+		return
+	}
+	err := s.Store.JoinRoom(r.Context(), r.PathValue("id"), p)
+	switch {
+	case errors.Is(err, store.ErrNotYours):
+		fail(w, http.StatusConflict, "that's your own room. Send the link to a friend!")
+	case errors.Is(err, store.ErrBadMove):
+		fail(w, http.StatusConflict, "someone already joined this room, or it has closed")
+	case err != nil:
+		s.storeErr(w, err)
+	default:
+		writeJSON(w, http.StatusOK, map[string]string{"match": r.PathValue("id")})
+	}
+}
+
+func (s *Server) invite(w http.ResponseWriter, r *http.Request) {
+	p, err := s.Store.PlayerByCode(r.Context(), strings.ToLower(r.PathValue("code")))
+	if err != nil {
+		s.storeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
 }
 
 func (s *Server) fallback(w http.ResponseWriter, r *http.Request) {
@@ -340,9 +408,11 @@ func (s *Server) getChallenge(w http.ResponseWriter, r *http.Request) {
 		Name     string `json:"name"`
 		Score    int    `json:"score"`
 		Category string `json:"category"`
+		Code     string `json:"code"` // challenger's invite code, so new players are credited to them
 	}
-	err := s.Store.Pool.QueryRow(r.Context(), `select r.uni, r.name, r.score, m.category from runs r join matches m on m.id = r.match_id
-		where r.id = $1 and r.finished`, id).Scan(&out.Uni, &out.Name, &out.Score, &out.Category)
+	err := s.Store.Pool.QueryRow(r.Context(), `select r.uni, r.name, r.score, m.category, coalesce(p.code, '')
+		from runs r join matches m on m.id = r.match_id left join players p on p.id = r.player_id
+		where r.id = $1 and r.finished`, id).Scan(&out.Uni, &out.Name, &out.Score, &out.Category, &out.Code)
 	if errors.Is(err, pgx.ErrNoRows) {
 		fail(w, http.StatusNotFound, "that challenge doesn't exist")
 		return

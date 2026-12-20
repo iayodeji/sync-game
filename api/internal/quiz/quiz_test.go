@@ -62,10 +62,10 @@ func TestPoints(t *testing.T) {
 		want    int
 	}{
 		{true, 0, 100},
-		{true, 5 * time.Second, 75},
-		{true, 10 * time.Second, 50},
-		{true, 11 * time.Second, 50}, // inside the grace window
-		{true, 12 * time.Second, 0},  // too late
+		{true, 15 * time.Second, 75},
+		{true, 30 * time.Second, 50},
+		{true, 31 * time.Second, 50}, // inside the grace window
+		{true, 32 * time.Second, 0},  // too late
 		{false, time.Second, 0},
 	}
 	for _, c := range cases {

@@ -14,7 +14,7 @@ import (
 
 const (
 	QuestionsPerMatch = 5
-	TimeLimit         = 10 * time.Second
+	TimeLimit         = 30 * time.Second        // objective questions solvable by hand
 	Grace             = 1500 * time.Millisecond // network allowance on top of TimeLimit
 	MaxPoints         = 100                     // per question: 50 for right + up to 50 for speed
 	StartRating       = 1500.0
@@ -29,11 +29,11 @@ type Category struct {
 // Categories in menu order. "mixed" draws from all of them.
 var Categories = []Category{
 	{"mixed", "Mixed"},
-	{"naija", "Naija"},
-	{"general", "General"},
-	{"science", "Science & Maths"},
-	{"sports", "Sports"},
-	{"pop", "Pop culture"},
+	{"arts", "Arts"},
+	{"sciences", "Sciences"},
+	{"eng", "Engineering"},
+	{"ges", "GES"},
+	{"fin", "Finance"},
 }
 
 func ValidCategory(id string) bool {

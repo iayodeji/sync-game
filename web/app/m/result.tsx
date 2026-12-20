@@ -66,7 +66,7 @@ export function Result() {
     <main className="arena">
       <div className={`card verdict ${view.outcome === "win" ? "win" : view.outcome === "loss" ? "loss" : ""}`}>
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <span className="kicker">{category} · {view.mode === "ghost" ? "vs a recorded player" : view.mode === "friend" ? "friend challenge" : view.mode === "solo" ? "solo run" : "live match"}</span>
+          <span className="kicker">{category} · {view.mode === "ghost" ? "vs a recorded player" : view.mode === "friend" ? "friend challenge" : view.mode === "solo" ? "solo run" : view.mode === "room" ? "friend match" : "live match"}</span>
           <h1>{title}</h1>
           {them ? (
             <div className="scoreline" aria-label={`${me.score} to ${them.score}`}>

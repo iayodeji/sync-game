@@ -4,9 +4,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Footer, Header } from "@/components/header";
+import { InviteCard } from "@/components/invite-card";
 import { RivalRow } from "@/components/rival-row";
 import { UniPicker } from "@/components/uni-picker";
-import { api, getMe, getMeta, RANKED_AFTER, uniMap, winPct, type Meta, type Player, type Ranking, type Rivalry } from "@/lib/api";
+import { api, getMe, getMeta, rememberRef, savePlayer, uniMap, winPct, type Meta, type Player, type Ranking, type Rivalry } from "@/lib/api";
+import { officialSource, officialTop10 } from "@/lib/official";
 
 export default function Home() {
   const router = useRouter();
@@ -15,11 +17,12 @@ export default function Home() {
   const [uni, setUni] = useState("");
   const [name, setName] = useState("");
   const [category, setCategory] = useState("mixed");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"" | "rival" | "friend">("");
   const [error, setError] = useState("");
   const [board, setBoard] = useState<{ rankings: Ranking[]; rivalries: Rivalry[] } | null>(null);
 
   useEffect(() => {
+    rememberRef(new URLSearchParams(window.location.search).get("ref"));
     getMeta().then(setMeta).catch(() => setError("Couldn't reach the server. Refresh to try again."));
     getMe().then((p) => {
       if (p) {
@@ -33,27 +36,25 @@ export default function Home() {
 
   const unis = meta ? uniMap(meta.unis) : {};
 
-  async function play() {
+  async function start(kind: "rival" | "friend") {
     if (!uni) {
       setError("Pick your university first.");
       return;
     }
-    setBusy(true);
+    setBusy(kind);
     setError("");
     try {
-      if (!me || me.uni !== uni || me.name !== name.trim()) {
-        setMe(await api<Player>("/me", { body: { uni, name } }));
-      }
-      const { match } = await api<{ match: string }>("/play", { body: { category } });
+      if (!me || me.uni !== uni || me.name !== name.trim()) setMe(await savePlayer(uni, name));
+      const { match } = await api<{ match: string }>(kind === "rival" ? "/play" : "/rooms", { body: { category } });
       router.push(`/play?m=${match}`);
     } catch (e) {
       setError((e as Error).message);
-      setBusy(false);
+      setBusy("");
     }
   }
 
-  const ranked = (board?.rankings ?? []).filter((r) => r.games >= RANKED_AFTER);
-  const rising = (board?.rankings ?? []).filter((r) => r.games < RANKED_AFTER);
+  const rankings = board?.rankings ?? [];
+  const short = meta && uni ? unis[uni]?.short : "";
 
   return (
     <div className="wrap">
@@ -70,8 +71,8 @@ export default function Home() {
                 Which uni get <em>sense</em> pass? Settle it.
               </h1>
               <p className="lede">
-                Pick your school. You&apos;re matched with a student from another uni for five quick questions. Win, and
-                your university climbs the table. Lose, and your rivals do.
+                Pick your school and face a student from another uni: five questions, 30 seconds each. Win, and your
+                university climbs the table. Lose, and your rivals do.
               </p>
             </div>
             <div className="card join">
@@ -94,8 +95,11 @@ export default function Home() {
                       ))}
                     </div>
                   </div>
-                  <button className="btn btn-green btn-big btn-wide" type="button" onClick={play} disabled={busy}>
-                    {busy ? "Finding a rival…" : uni && unis[uni] ? `Rep ${unis[uni].short}: find a rival` : "Find a rival"}
+                  <button className="btn btn-green btn-big btn-wide" type="button" onClick={() => start("rival")} disabled={!!busy}>
+                    {busy === "rival" ? "Finding a rival…" : short ? `Rep ${short}: find a rival` : "Find a rival"}
+                  </button>
+                  <button className="btn btn-line btn-wide" type="button" onClick={() => start("friend")} disabled={!!busy}>
+                    {busy === "friend" ? "Opening a room…" : "Play a friend"}
                   </button>
                   {error && <p className="error" role="alert">{error}</p>}
                   <div className="stats-line">
@@ -107,6 +111,7 @@ export default function Home() {
                 <p className="muted">{error || "Loading…"}</p>
               )}
             </div>
+            {me && meta && <InviteCard me={me} unis={unis} players={rankings.find((r) => r.uni === me.uni)?.players} />}
           </div>
           <div className="hero-art lg" aria-hidden="true">
             <img className="clash" src="/ink/clash.svg" alt="" />
@@ -119,26 +124,74 @@ export default function Home() {
           <h2>Who&apos;s on top right now</h2>
           <div className="two">
             <div className="main card table-wrap">
-              {ranked.length > 0 ? (
-                <RankTable rows={ranked} unis={unis} mine={me?.uni} start={1} />
+              {rankings.length > 0 ? (
+                <table className="rank">
+                  <thead>
+                    <tr>
+                      <th scope="col">#</th>
+                      <th scope="col">University</th>
+                      <th scope="col" className="num">Rating</th>
+                      <th scope="col" className="num hide-sm">Games</th>
+                      <th scope="col" className="num">Squad</th>
+                      <th scope="col" className="num hide-sm">Win %</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rankings.map((r, i) => (
+                      <tr key={r.uni} className={r.uni === me?.uni ? "me" : undefined}>
+                        <td className="pos">{i + 1}</td>
+                        <td className="uni-cell">
+                          <Link href={`/u/${r.uni}`}>
+                            {unis[r.uni]?.short ?? r.uni}
+                            <small>{unis[r.uni]?.name}</small>
+                          </Link>
+                        </td>
+                        <td className="num">{Math.round(r.rating)}</td>
+                        <td className="num hide-sm">{r.games}</td>
+                        <td className="num">{r.players}</td>
+                        <td className="num hide-sm">{winPct(r)}%</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               ) : (
                 <div className="empty">
                   <img src="/ink/trophy.svg" alt="" />
-                  <p className="muted">No uni has played {RANKED_AFTER} games yet. The first to get there takes the top spot.</p>
+                  <p className="muted">No games yet. Win the first one and your uni takes the top spot.</p>
                 </div>
               )}
             </div>
             <aside className="side card">
               <div className="pad" style={{ paddingBottom: 8 }}>
-                <span className="kicker red">Coming up</span>
-                <h3 style={{ fontSize: 20, marginTop: 4 }}>Not ranked yet</h3>
-                <p className="muted" style={{ fontSize: 14, marginTop: 4 }}>Ranked after {RANKED_AFTER} games.</p>
+                <span className="kicker red">Official</span>
+                <h3 style={{ fontSize: 20, marginTop: 4 }}>2026 FG ranking: top 10</h3>
+                <p className="muted" style={{ fontSize: 13, marginTop: 4 }}>
+                  The Federal Government&apos;s national university ranking. Does the quiz agree?
+                </p>
               </div>
-              {rising.length > 0 ? (
-                <RankTable rows={rising.slice(0, 12)} unis={unis} mine={me?.uni} compact />
-              ) : (
-                <p className="muted pad" style={{ paddingTop: 0 }}>Every uni is waiting for its first game.</p>
-              )}
+              <table className="rank">
+                <thead>
+                  <tr>
+                    <th scope="col">#</th>
+                    <th scope="col">University</th>
+                    <th scope="col" className="num">Score</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {officialTop10.map((o, i) => (
+                    <tr key={o.uni} className={o.uni === me?.uni ? "me" : undefined}>
+                      <td className="pos">{i + 1}</td>
+                      <td className="uni-cell">
+                        <Link href={`/u/${o.uni}`}>{unis[o.uni]?.short ?? o.uni}</Link>
+                      </td>
+                      <td className="num">{o.points.toFixed(2)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="muted pad" style={{ fontSize: 12 }}>
+                Source: <a href={officialSource.url} target="_blank" rel="noreferrer">{officialSource.label}</a>
+              </p>
             </aside>
           </div>
         </section>
@@ -160,37 +213,5 @@ export default function Home() {
       </main>
       <Footer />
     </div>
-  );
-}
-
-function RankTable({ rows, unis, mine, start, compact }: { rows: Ranking[]; unis: Record<string, { short: string; name: string }>; mine?: string; start?: number; compact?: boolean }) {
-  return (
-    <table className="rank">
-      <thead>
-        <tr>
-          {start && <th scope="col">#</th>}
-          <th scope="col">University</th>
-          <th scope="col" className="num">Rating</th>
-          {!compact && <th scope="col" className="num hide-sm">Games</th>}
-          <th scope="col" className="num">Win %</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((r, i) => (
-          <tr key={r.uni} className={r.uni === mine ? "me" : undefined}>
-            {start && <td className="pos">{start + i}</td>}
-            <td className="uni-cell">
-              <Link href={`/u/${r.uni}`}>
-                {unis[r.uni]?.short ?? r.uni}
-                {!compact && <small>{unis[r.uni]?.name}</small>}
-              </Link>
-            </td>
-            <td className="num">{Math.round(r.rating)}</td>
-            {!compact && <td className="num hide-sm">{r.games}</td>}
-            <td className="num">{winPct(r)}%</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
   );
 }

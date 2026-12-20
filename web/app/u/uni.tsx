@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { RivalRow } from "@/components/rival-row";
-import { api, getMeta, pathPart, RANKED_AFTER, uniMap, winPct, type Meta, type Ranking, type Rivalry, type Uni } from "@/lib/api";
+import { api, getMeta, pathPart, uniMap, winPct, type Meta, type Ranking, type Rivalry, type Uni } from "@/lib/api";
 
 type Data = { uni: Uni; ranking: Ranking; rivalries: Rivalry[] };
 
@@ -43,11 +43,9 @@ export function UniPage() {
             <span className="pill">{r.wins}W · {r.draws}D · {r.losses}L</span>
             {r.games > 0 && <span className="pill">{winPct(r)}% win</span>}
           </div>
-          {r.games < RANKED_AFTER && (
-            <p className="muted" style={{ fontSize: 14 }}>
-              {RANKED_AFTER - r.games} more game{RANKED_AFTER - r.games === 1 ? "" : "s"} until {uni.short} is ranked.
-            </p>
-          )}
+          <p className="muted" style={{ fontSize: 14 }}>
+            {r.players} player{r.players === 1 ? "" : "s"} repping {uni.short}.
+          </p>
         </div>
         <img src="/ink/mortarboard.svg" alt="" />
       </div>

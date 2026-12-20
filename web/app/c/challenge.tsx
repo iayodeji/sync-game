@@ -4,9 +4,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { UniPicker } from "@/components/uni-picker";
-import { api, getMe, getMeta, pathPart, uniMap, type Meta, type Player } from "@/lib/api";
+import { api, getMe, getMeta, pathPart, savePlayer, uniMap, type Meta, type Player } from "@/lib/api";
 
-type Info = { uni: string; name: string; score: number; category: string };
+type Info = { uni: string; name: string; score: number; category: string; code: string };
 
 export function Challenge() {
   const router = useRouter();
@@ -53,7 +53,7 @@ export function Challenge() {
     setBusy(true);
     setError("");
     try {
-      if (!me || me.uni !== uni) setMe(await api<Player>("/me", { body: { uni, name: me?.name ?? "" } }));
+      if (!me || me.uni !== uni) setMe(await savePlayer(uni, me?.name ?? "", info?.code));
       const { match } = await api<{ match: string }>(`/challenge/${run}`, { body: {} });
       router.push(`/play?m=${match}`);
     } catch (e) {
@@ -71,7 +71,7 @@ export function Challenge() {
             {info.name || "Someone"} from {theirs?.short ?? info.uni} scored {info.score}.
           </h1>
           <p className="muted">
-            Same five {category} questions, same 10 seconds each. Beat {info.score} and{" "}
+            Same five {category} questions, same 30 seconds each. Beat {info.score} and{" "}
             {uni && uni !== info.uni ? `${unis[uni]?.short} gains on ${theirs?.short}` : "your uni gains on theirs"}.
           </p>
         </div>

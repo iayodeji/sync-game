@@ -2,15 +2,15 @@
 
 Which Nigerian university is smartest? Settle it.
 
-Pick your school and you're matched with a student from **another** university for five quick questions, 10 seconds
-each. Faster right answers score more. Every win moves your university up the table and every loss moves your rival
+Pick your school and you're matched with a student from **another** university for five objective questions, 30 seconds
+each, the kind you can work out by hand. Faster right answers score more. Every win moves your university up the table and every loss moves your rival
 up. Every pair of schools builds its own head-to-head record ("UI vs UNILAG: 52–48").
 
 Live at **https://sync-game.rimbra.live** (hosted on Rimbra).
 
 ## How a match works
 
-1. You pick a university and a category (Mixed, Naija, General, Science & Maths, Sports, Pop culture).
+1. You pick a university and a category (Mixed, Arts, Sciences, Engineering, GES, Finance).
 2. The server looks for someone from a **different** uni waiting in the same category. If one is there, you play live
    against them on the same five questions.
 3. If nobody joins within 8 seconds, you play against a **ghost**: the recorded answers of a real player from
@@ -18,10 +18,18 @@ Live at **https://sync-game.rimbra.live** (hosted on Rimbra).
    becomes the next player's ghost.
 4. After the match you can send a **challenge link** (`/c/RUN`). A friend plays the same five questions against your
    answers, and it counts for both universities.
+5. **Play a friend** opens a private room (`/p/MATCH`): send the link and the match starts live when your friend joins.
+
+**Invites:** every player has a public invite code (`/?ref=CODE`). New players who join through a player's invite,
+room or challenge link count as that player's recruits, and each uni's player count ("squad") shows on the table.
+The invite code is separate from the player's login cookie, so sharing it gives nothing away.
 
 Scoring: a right answer is 50 points plus up to 50 for speed. The server times every question itself, so answers
-after 10 s (plus a 1.5 s network allowance) score nothing. Ratings use Elo (start 1500, K = 24) and change only when
-two different universities play. A uni joins the main table after 10 games.
+after 30 s (plus a 1.5 s network allowance) score nothing. Ratings use Elo (start 1500, K = 24) and change only when
+two different universities play. Every uni that has played is on the table.
+
+The home page also shows the Federal Government's official 2026 university ranking (top 10, by NiTERAC), from
+`web/lib/official.ts`, with its source.
 
 ## Code
 
@@ -43,8 +51,9 @@ Live updates use Postgres `LISTEN/NOTIFY`, so they work across several server in
 ### Adding questions
 
 Add entries to `api/internal/quiz/questions.json`, with the correct answer **first** in `a` (options are shuffled per
-match): `{"c": "naija", "q": "…", "a": ["right", "wrong", "wrong", "wrong"]}`. Categories: `naija`, `general`,
-`science`, `sports`, `pop`. Keep facts that won't go stale, and run `go test ./...` to check the bank.
+match): `{"c": "sciences", "q": "…", "a": ["right", "wrong", "wrong", "wrong"]}`. Categories: `arts`, `sciences`,
+`eng`, `ges`, `fin`. Questions should be objective and solvable by hand in under 30 seconds. Keep facts that won't go
+stale, and run `go test ./...` to check the bank.
 
 ### Adding universities
 

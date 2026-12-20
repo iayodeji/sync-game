@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -59,6 +60,11 @@ create table if not exists uni_ratings (
   draws int not null default 0,
   losses int not null default 0
 );
+alter table players add column if not exists code text;
+alter table players add column if not exists referred_by text;
+create unique index if not exists players_code on players (code);
+create index if not exists players_referred on players (referred_by);
+create index if not exists players_uni on players (uni);
 create table if not exists rivalries (
   a text not null,
   b text not null,
@@ -121,20 +127,49 @@ func notify(ctx context.Context, tx pgx.Tx, matchID string) error {
 // ---- players ----
 
 type Player struct {
-	ID   string `json:"id"`
-	Uni  string `json:"uni"`
-	Name string `json:"name"`
+	ID       string `json:"-"`    // secret: it is the login cookie
+	Code     string `json:"code"` // public, for invite links
+	Uni      string `json:"uni"`
+	Name     string `json:"name"`
+	Recruits int    `json:"recruits"`
 }
 
-func (s *Store) SavePlayer(ctx context.Context, p Player) error {
-	_, err := s.Pool.Exec(ctx, `insert into players (id, uni, name) values ($1, $2, $3)
-		on conflict (id) do update set uni = excluded.uni, name = excluded.name, seen_at = now()`, p.ID, p.Uni, p.Name)
-	return err
+// SavePlayer creates or updates a player. ref (an invite code) is recorded
+// only when the player is new, and never for their own code.
+func (s *Store) SavePlayer(ctx context.Context, p Player, ref string) (Player, error) {
+	for attempt := 0; attempt < 5; attempt++ {
+		code := NewID(4)
+		_, err := s.Pool.Exec(ctx, `insert into players (id, uni, name, code, referred_by)
+			values ($1, $2, $3, $4, (select id from players where code = nullif($5, '') and id <> $1))
+			on conflict (id) do update set uni = excluded.uni, name = excluded.name, seen_at = now(),
+			  code = coalesce(players.code, excluded.code)`, p.ID, p.Uni, p.Name, code, ref)
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" && strings.Contains(pgErr.ConstraintName, "code") {
+			continue // invite code taken: try another
+		}
+		if err != nil {
+			return p, err
+		}
+		return s.Player(ctx, p.ID)
+	}
+	return p, errors.New("could not make an invite code")
 }
 
 func (s *Store) Player(ctx context.Context, id string) (Player, error) {
 	var p Player
-	err := s.Pool.QueryRow(ctx, `update players set seen_at = now() where id = $1 returning id, uni, name`, id).Scan(&p.ID, &p.Uni, &p.Name)
+	err := s.Pool.QueryRow(ctx, `update players set seen_at = now() where id = $1
+		returning id, coalesce(code, ''), uni, name, (select count(*) from players r where r.referred_by = $1)`, id).
+		Scan(&p.ID, &p.Code, &p.Uni, &p.Name, &p.Recruits)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return p, ErrNotFound
+	}
+	return p, err
+}
+
+// PlayerByCode finds the public face of a player from their invite code.
+func (s *Store) PlayerByCode(ctx context.Context, code string) (Player, error) {
+	var p Player
+	err := s.Pool.QueryRow(ctx, `select code, uni, name from players where code = $1`, code).Scan(&p.Code, &p.Uni, &p.Name)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return p, ErrNotFound
 	}

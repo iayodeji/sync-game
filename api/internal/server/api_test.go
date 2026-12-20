@@ -129,8 +129,8 @@ func TestLiveMatchBetweenTwoUnis(t *testing.T) {
 	ui.join("ui", "Tolu")
 	lag.join("unilag", "Dami")
 
-	m1 := ui.start("naija")
-	m2 := lag.start("naija")
+	m1 := ui.start("ges")
+	m2 := lag.start("ges")
 	if m1 != m2 {
 		t.Fatalf("players from different unis were not matched: %s vs %s", m1, m2)
 	}
@@ -170,8 +170,8 @@ func TestSameUniIsNotMatchedAndGhostsFillIn(t *testing.T) {
 	b.join("oau", "B")
 	c.join("unn", "C")
 
-	ma := a.start("science")
-	mb := b.start("science")
+	ma := a.start("sciences")
+	mb := b.start("sciences")
 	if ma == mb {
 		t.Fatal("two OAU players were matched against each other")
 	}
@@ -190,7 +190,7 @@ func TestSameUniIsNotMatchedAndGhostsFillIn(t *testing.T) {
 	if _, err := st.Pool.Exec(context.Background(), `update matches set status = 'expired' where id = $1`, mb); err != nil {
 		t.Fatal(err)
 	}
-	mc := c.start("science")
+	mc := c.start("sciences")
 	c.do("POST", "/api/match/"+mc+"/fallback", nil, &v)
 	if v.Mode != "ghost" || v.Them == nil || v.Them.Uni != "oau" || v.Them.Answered != 0 {
 		t.Fatalf("expected an OAU ghost revealed step by step, got %+v", v.Them)
@@ -207,7 +207,7 @@ func TestServerTimesAnswersAndKeepsTheClock(t *testing.T) {
 	testStore = st
 	a := newClient(t, ts.URL)
 	a.join("abu", "")
-	m := a.start("sports")
+	m := a.start("eng")
 	a.do("POST", "/api/match/"+m+"/fallback", nil, nil)
 	var q1, q2 struct {
 		Question quiz.Shown
@@ -215,7 +215,7 @@ func TestServerTimesAnswersAndKeepsTheClock(t *testing.T) {
 	}
 	a.do("POST", "/api/match/"+m+"/next", nil, &q1)
 	// Backdate the clock to simulate a slow answer.
-	if _, err := st.Pool.Exec(context.Background(), `update runs set served = jsonb_build_array(to_jsonb(now() - interval '20 seconds')) where match_id = $1`, m); err != nil {
+	if _, err := st.Pool.Exec(context.Background(), `update runs set served = jsonb_build_array(to_jsonb(now() - interval '60 seconds')) where match_id = $1`, m); err != nil {
 		t.Fatal(err)
 	}
 	a.do("POST", "/api/match/"+m+"/next", nil, &q2)
@@ -238,7 +238,7 @@ func TestChallengeLink(t *testing.T) {
 	a, b := newClient(t, ts.URL), newClient(t, ts.URL)
 	a.join("covenant", "A")
 	b.join("babcock", "B")
-	m := a.start("pop")
+	m := a.start("fin")
 	a.do("POST", "/api/match/"+m+"/fallback", nil, nil)
 	a.playAll(m, 4)
 	var v store.View
@@ -262,4 +262,79 @@ func TestChallengeLink(t *testing.T) {
 func itoa(n int64) string {
 	b, _ := json.Marshal(n)
 	return string(b)
+}
+
+func TestInvitesCountRecruits(t *testing.T) {
+	ts, st := setup(t)
+	testStore = st
+	a, b, c := newClient(t, ts.URL), newClient(t, ts.URL), newClient(t, ts.URL)
+	a.join("unilag", "A")
+	var me store.Player
+	a.do("GET", "/api/me", nil, &me)
+	if len(me.Code) < 4 || me.Recruits != 0 {
+		t.Fatalf("new player %+v", me)
+	}
+	// The invite page shows who invited you, without their secret ID.
+	var host map[string]any
+	b.do("GET", "/api/invite/"+me.Code, nil, &host)
+	if host["uni"] != "unilag" || host["id"] != nil {
+		t.Fatalf("invite lookup %v", host)
+	}
+	for _, cl := range []*client{b, c} {
+		if code := cl.do("POST", "/api/me", map[string]string{"uni": "ui", "name": "x", "ref": me.Code}, nil); code != 200 {
+			t.Fatalf("join with ref: %d", code)
+		}
+	}
+	// Saving again with a ref doesn't count twice; your own code never counts.
+	b.do("POST", "/api/me", map[string]string{"uni": "oau", "ref": me.Code}, nil)
+	a.do("POST", "/api/me", map[string]string{"uni": "unilag", "ref": me.Code}, nil)
+	a.do("GET", "/api/me", nil, &me)
+	if me.Recruits != 2 {
+		t.Fatalf("recruits %d, want 2", me.Recruits)
+	}
+}
+
+func TestFriendRoom(t *testing.T) {
+	ts, st := setup(t)
+	testStore = st
+	host, friend, late := newClient(t, ts.URL), newClient(t, ts.URL), newClient(t, ts.URL)
+	host.join("futa", "Host")
+	friend.join("futminna", "Friend")
+	late.join("unn", "Late")
+	var out struct{ Match string }
+	if code := host.do("POST", "/api/rooms", map[string]string{"category": "eng"}, &out); code != 200 {
+		t.Fatalf("open room: %d", code)
+	}
+	room := out.Match
+	// Waiting for a friend: no ghost fallback for rooms.
+	var v store.View
+	host.do("POST", "/api/match/"+room+"/fallback", nil, &v)
+	if v.Mode != "room" || v.Status != "waiting" {
+		t.Fatalf("room fell back: %+v", v)
+	}
+	var info store.RoomInfo
+	friend.do("GET", "/api/rooms/"+room, nil, &info)
+	if info.Host.Uni != "futa" || info.Category != "eng" {
+		t.Fatalf("room info %+v", info)
+	}
+	if code := host.do("POST", "/api/rooms/"+room+"/join", nil, nil); code != 409 {
+		t.Fatalf("host joined own room: %d", code)
+	}
+	if code := friend.do("POST", "/api/rooms/"+room+"/join", nil, nil); code != 200 {
+		t.Fatalf("friend join: %d", code)
+	}
+	if code := late.do("POST", "/api/rooms/"+room+"/join", nil, nil); code != 409 {
+		t.Fatalf("third player joined a full room: %d", code)
+	}
+	host.playAll(room, 5)
+	friend.playAll(room, 1)
+	host.do("GET", "/api/match/"+room, nil, &v)
+	if v.Status != "done" || v.Outcome != "win" || !v.Result.Counted {
+		t.Fatalf("room result %+v", v)
+	}
+	var ranks struct{ Rankings []store.Ranking }
+	host.do("GET", "/api/rankings", nil, &ranks)
+	if len(ranks.Rankings) != 2 || ranks.Rankings[0].Uni != "futa" || ranks.Rankings[0].Players != 1 {
+		t.Fatalf("rankings %+v", ranks.Rankings)
+	}
 }

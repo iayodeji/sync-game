@@ -193,8 +193,8 @@ func (s *Store) FallBack(ctx context.Context, matchID string, p Player) error {
 		if err != nil {
 			return err
 		}
-		if m.Status != "waiting" {
-			return nil // a live rival joined meanwhile
+		if m.Status != "waiting" || m.Mode == "room" {
+			return nil // a live rival joined meanwhile, or a room waiting for a friend
 		}
 		if _, _, err := myRun(ctx, tx, m, p.ID, false); err != nil {
 			return err
@@ -212,6 +212,71 @@ func (s *Store) FallBack(ctx context.Context, matchID string, p Player) error {
 			_, err = tx.Exec(ctx, `update matches set mode = 'solo', status = 'playing', started_at = now() where id = $1`, matchID)
 		}
 		if err != nil {
+			return err
+		}
+		return notify(ctx, tx, matchID)
+	})
+}
+
+// OpenRoom starts a private match that waits for one friend to join by link.
+func (s *Store) OpenRoom(ctx context.Context, p Player, category string, set []quiz.Item) (string, error) {
+	var matchID string
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		matchID = NewID(6)
+		qs, _ := json.Marshal(set)
+		if _, err := tx.Exec(ctx, `insert into matches (id, category, mode, status, questions) values ($1, $2, 'room', 'waiting', $3)`,
+			matchID, category, qs); err != nil {
+			return err
+		}
+		runID, err := newRun(ctx, tx, matchID, p)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `update matches set a_run = $2 where id = $1`, matchID, runID)
+		return err
+	})
+	return matchID, err
+}
+
+// RoomInfo is what a friend sees before joining a room.
+type RoomInfo struct {
+	Host     Player `json:"host"`
+	Category string `json:"category"`
+	Status   string `json:"status"`
+}
+
+func (s *Store) Room(ctx context.Context, matchID string) (RoomInfo, error) {
+	var ri RoomInfo
+	err := s.Pool.QueryRow(ctx, `select coalesce(p.code, ''), r.uni, r.name, m.category, m.status
+		from matches m join runs r on r.id = m.a_run left join players p on p.id = r.player_id
+		where m.id = $1 and m.mode = 'room'`, matchID).Scan(&ri.Host.Code, &ri.Host.Uni, &ri.Host.Name, &ri.Category, &ri.Status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ri, ErrNotFound
+	}
+	return ri, err
+}
+
+// JoinRoom puts a friend in a waiting room and starts the match.
+func (s *Store) JoinRoom(ctx context.Context, matchID string, p Player) error {
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		m, err := loadMatch(ctx, tx, matchID, true)
+		if err != nil {
+			return err
+		}
+		if m.Mode != "room" {
+			return ErrNotFound
+		}
+		if _, _, err := myRun(ctx, tx, m, p.ID, false); err == nil {
+			return ErrNotYours // the host can't join their own room
+		}
+		if m.Status != "waiting" {
+			return ErrBadMove
+		}
+		runID, err := newRun(ctx, tx, matchID, p)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `update matches set b_run = $2, status = 'playing', started_at = now() where id = $1`, matchID, runID); err != nil {
 			return err
 		}
 		return notify(ctx, tx, matchID)
@@ -441,10 +506,11 @@ func applyRatings(ctx context.Context, tx pgx.Tx, res *Result) error {
 // Sweep expires matches nobody joined and settles live matches someone
 // walked away from. It returns the IDs of matches it changed.
 func (s *Store) Sweep(ctx context.Context) ([]string, error) {
-	if _, err := s.Pool.Exec(ctx, `update matches set status = 'expired' where status = 'waiting' and created_at < now() - interval '2 minutes'`); err != nil {
+	if _, err := s.Pool.Exec(ctx, `update matches set status = 'expired' where status = 'waiting'
+		and created_at < now() - case when mode = 'room' then interval '30 minutes' else interval '2 minutes' end`); err != nil {
 		return nil, err
 	}
-	rows, err := s.Pool.Query(ctx, `select id from matches where status = 'playing' and started_at < now() - interval '4 minutes' limit 50`)
+	rows, err := s.Pool.Query(ctx, `select id from matches where status = 'playing' and started_at < now() - interval '7 minutes' limit 50`)
 	if err != nil {
 		return nil, err
 	}

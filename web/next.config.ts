@@ -15,6 +15,7 @@ const config: NextConfig = dev
           { source: "/vs/:x/:y", destination: "/vs" },
           { source: "/c/:run", destination: "/c" },
           { source: "/m/:id", destination: "/m" },
+          { source: "/p/:id", destination: "/p" },
         ];
       },
     }
