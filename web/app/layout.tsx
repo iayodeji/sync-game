@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
-import { Inter, Space_Grotesk } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 
-const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
-const grotesk = Space_Grotesk({ subsets: ["latin"], weight: ["500", "600", "700"], variable: "--font-grotesk" });
+// Fonts ship with the code (SIL Open Font License, see app/fonts/*-OFL.txt), so
+// builds never need to download them.
+const inter = localFont({ src: "./fonts/inter-latin.woff2", weight: "400 700", variable: "--font-inter", display: "swap" });
+const grotesk = localFont({ src: "./fonts/spacegrotesk-latin.woff2", weight: "500 700", variable: "--font-grotesk", display: "swap" });
 
 export const metadata: Metadata = {
   title: "Rep Your Uni — which Nigerian university is smartest?",
