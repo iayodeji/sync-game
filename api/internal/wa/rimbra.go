@@ -5,11 +5,13 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -29,7 +31,27 @@ type Rimbra struct {
 }
 
 func NewRimbra(key, from string) *Rimbra {
-	return &Rimbra{Key: key, From: from, BaseURL: "https://api.rimbra.app/ntf/v1", HTTP: &http.Client{Timeout: 15 * time.Second}}
+	return &Rimbra{Key: key, From: from, BaseURL: "https://api.rimbra.app/ntf/v1", HTTP: RimbraHTTPClient()}
+}
+
+// RimbraHTTPClient talks to Rimbra's API over HTTP/1.1 and IPv4. From inside
+// Rimbra's hosting, requests with Go's defaults connected but never got an
+// answer, while the same API answered at once from outside.
+func RimbraHTTPClient() *http.Client {
+	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
+	tr := &http.Transport{
+		Proxy: http.ProxyFromEnvironment,
+		DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
+			return dialer.DialContext(ctx, "tcp4", addr)
+		},
+		ForceAttemptHTTP2:     false,
+		TLSNextProto:          map[string]func(string, *tls.Conn) http.RoundTripper{},
+		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: 25 * time.Second,
+		MaxIdleConnsPerHost:   4,
+		IdleConnTimeout:       60 * time.Second,
+	}
+	return &http.Client{Transport: tr, Timeout: 30 * time.Second}
 }
 
 func plus(phone string) string {

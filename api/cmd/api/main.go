@@ -92,7 +92,7 @@ func run(log *slog.Logger) error {
 			start = time.Now()
 			req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.rimbra.app/ntf/v1/whatsapp/numbers", nil)
 			req.Header.Set("Authorization", "Bearer "+rimbraKey)
-			resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+			resp, err := wa.RimbraHTTPClient().Do(req)
 			status := 0
 			if err == nil {
 				status = resp.StatusCode
