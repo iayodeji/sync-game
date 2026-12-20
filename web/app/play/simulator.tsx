@@ -26,6 +26,23 @@ async function sendAs(p: Person, body: { text?: string; reply_id?: string; reply
 }
 
 export function Simulator() {
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  useEffect(() => {
+    fetch("/api/config")
+      .then((r) => r.json())
+      .then((c: { simulator: boolean }) => setEnabled(c.simulator))
+      .catch(() => setEnabled(false));
+  }, []);
+  if (enabled === null) return <p className="muted">Loading…</p>;
+  if (!enabled) {
+    return (
+      <div className="card empty">
+        <img src="/ink/phone.svg" alt="" />
+        <h2>The simulator is off</h2>
+        <p className="muted">This server talks to real WhatsApp. Message the Sync number to play.</p>
+      </div>
+    );
+  }
   return (
     <div className="sim">
       <Phone me={people[0]} other={people[1]} />

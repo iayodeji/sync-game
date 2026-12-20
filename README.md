@@ -10,12 +10,15 @@ a queued outgoing message and a live push to the browser.
 ## How it fits together
 
 ```
-WhatsApp ──webhook──▶ api (Go) ──▶ Postgres ◀── api workers ──▶ WhatsApp Cloud API
-                          │            │
-                          │       LISTEN/NOTIFY
-                          ▼            ▼
-                   web (Next.js) ◀── Server-Sent Events  (/r/CODE live room)
+WhatsApp ──webhook──▶ Sync server (Go) ──▶ Postgres ◀── workers ──▶ WhatsApp Cloud API
+                          │                    │
+                    serves the site       LISTEN/NOTIFY
+                          ▼                    ▼
+                   browser  ◀────── Server-Sent Events  (/r/CODE live room)
 ```
+
+Everything ships as **one app**: the website is exported as plain files and the Go server serves them next to the
+API, from one Docker image (`Dockerfile` at the root). One address, one process, one database.
 
 - **`api/`** — Go service.
   - `internal/game`: the rules. Pure functions, no I/O; easy to test.
@@ -24,8 +27,8 @@ WhatsApp ──webhook──▶ api (Go) ──▶ Postgres ◀── api worker
     process restarts.
   - `internal/wa`: webhook signature checks, webhook parsing, Cloud API sending.
   - `internal/server`: HTTP routes, the sender and timer workers, the live-update hub.
-- **`web/`** — Next.js site: landing page, live room at `/r/CODE`, and the two-phone simulator at `/play`.
-  The browser only talks to the website; `/api/*` is forwarded to the Go API.
+- **`web/`** — Next.js site, exported as static files: landing page, live room at `/r/CODE`, and the two-phone
+  simulator at `/play`. The Go server answers every `/r/CODE` with the one live-room page.
 - **`tools/ink/`** — the Python scripts that draw the ink illustrations in `web/public/ink/`.
 
 ### Game rules (in `api/internal/game`)
@@ -45,7 +48,7 @@ Requirements: Go 1.26, Node 24, Docker.
 docker compose up --build
 ```
 
-Then open <http://localhost:3000/play>. Two phones appear: send **play** as Tolu, pick a deck, then tap
+Then open <http://localhost:8080/play>. Two phones appear: send **play** as Tolu, pick a deck, then tap
 "Tap as Dami to join" and play both sides. The live room link appears in the chat.
 
 Or run the parts separately:
@@ -56,15 +59,18 @@ docker run -d --name sync-game-db -e POSTGRES_USER=sync -e POSTGRES_PASSWORD=syn
   -p 127.0.0.1:55433:5432 postgres:18-alpine
 docker exec sync-game-db createdb -U sync sync_test   # separate database for the tests
 
-# api
+# server (API + workers)
 cd api
 DATABASE_URL="postgres://sync:sync@127.0.0.1:55433/sync?sslmode=disable" DEV_SIMULATOR=1 go run ./cmd/api
 
-# web
+# website with hot reload on http://localhost:3000 (forwards /api to the server above)
 cd web
 npm install
-DEV_SIMULATOR=1 npm run dev
+npm run dev
 ```
+
+To serve the built site from the Go server instead, run `npm run build` in `web/` and start the server with
+`WEB_DIR=../web/out`.
 
 ### Tests
 
@@ -79,36 +85,33 @@ The database tests empty Sync's tables first, so point them at a throwaway datab
 ## Connecting real WhatsApp
 
 1. In Meta for Developers, create an app with the WhatsApp product and a phone number.
-2. Set these on the API (see `.env.example`): `WA_PHONE_NUMBER_ID`, `WA_TOKEN` (a permanent system-user token),
+2. Set these on the app (see `.env.example`): `WA_PHONE_NUMBER_ID`, `WA_TOKEN` (a permanent system-user token),
    `WA_APP_SECRET`, `WA_VERIFY_TOKEN` (any string you choose), `WA_BOT_NUMBER` (digits only), `WEB_URL`.
    Leave `DEV_SIMULATOR` unset.
-3. Webhook URL: `https://<api host>/webhook/whatsapp`, verify token = `WA_VERIFY_TOKEN`. Subscribe to **messages**.
-4. On the website set `NEXT_PUBLIC_WA_NUMBER` (build time) and `API_URL` (where the API is reachable from the web server).
+3. Webhook URL: `https://<app address>/webhook/whatsapp`, verify token = `WA_VERIFY_TOKEN`. Subscribe to **messages**.
+4. Set `NEXT_PUBLIC_WA_NUMBER` too (used when the site is built) so the "Play" buttons open WhatsApp. Without it they
+   open the simulator.
 
 Players start by messaging the bot first, so every reply happens inside WhatsApp's 24-hour service window and no
 message templates are needed.
 
 ## Deploying to Rimbra
 
-Rimbra has Applications, Databases, Functions and Queues. This first version uses **two Applications and one
-Database**:
+Sync fits Rimbra's free plan: **one Application and one Database**.
 
-| Rimbra | What | Settings |
-|---|---|---|
-| Database | Postgres | Copy its connection string into the API's `DATABASE_URL`. Tables are created on start. |
-| Application | `api/` (Dockerfile) | Port 8080, health check `/healthz`, env from `.env.example`. |
-| Application | `web/` (Dockerfile) | Port 3000. Build arg `NEXT_PUBLIC_WA_NUMBER`; env `API_URL` = the API's internal or public URL. |
+| Rimbra | Settings |
+|---|---|
+| Database | PostgreSQL. Connect it to the app and Rimbra sets `DATABASE_URL`. Tables are created on start. |
+| Application | This repository, root folder. Rimbra builds the root `Dockerfile` (arm64) and sets `PORT`. Health check `/healthz`. |
+| Variables | `WEB_URL` = the app's address (used in links sent on WhatsApp). `DEV_SIMULATOR=1` until WhatsApp is connected, or the WhatsApp variables above. |
 
-Things to confirm on Rimbra before going live:
+Notes:
 
-- Whether its WhatsApp offering gives you a number and inbox of its own, or you bring the Meta Cloud API as above.
-- That Applications allow long-lived responses (Server-Sent Events). If not, the live room falls back to
-  reconnecting; polling would be the next step.
-- The API must run as **one always-on instance** for now: the workers run inside it. More instances are safe (rows
-  are claimed with `SKIP LOCKED`), but scale-to-zero would delay Snap timers.
-- Region: pick the one closest to your players; webhook → reply time is what players feel.
-
-Later, the outbox and timer workers are the natural pieces to move onto Rimbra Queues and Functions.
+- The server runs its message sender and Snap timers itself, so it should run as **one always-on instance**. More
+  instances are safe (queue rows are claimed with `SKIP LOCKED`); scale-to-zero would delay Snap timers.
+- Rimbra's own WhatsApp API links a number like WhatsApp Web and sends text and media only. Sync needs reply buttons,
+  so it uses Meta's Cloud API.
+- Later, the outbox and timer workers are the natural pieces to move onto Rimbra Queues and Functions.
 
 ## What the live room shows
 

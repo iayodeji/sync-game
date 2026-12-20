@@ -29,6 +29,7 @@ type Server struct {
 	VerifyToken  string
 	DevSimulator bool
 	CORSOrigin   string
+	WebDir       string // exported website to serve at /, if set
 	Log          *slog.Logger
 	Hub          *Hub
 }
@@ -49,12 +50,16 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /webhook/whatsapp", s.verifyWebhook)
 	mux.HandleFunc("POST /webhook/whatsapp", s.receiveWebhook)
 	mux.HandleFunc("GET /api/decks", s.listDecks)
+	mux.HandleFunc("GET /api/config", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{"simulator": s.DevSimulator, "bot_number": s.Cfg.BotNumber})
+	})
 	mux.HandleFunc("GET /api/rooms/{code}", s.getRoom)
 	mux.HandleFunc("GET /api/rooms/{code}/events", s.roomEvents)
 	if s.DevSimulator {
 		mux.HandleFunc("POST /api/dev/inbound", s.devInbound)
 		mux.HandleFunc("GET /api/dev/messages", s.devMessages)
 	}
+	mux.Handle("GET /", siteHandler(s.WebDir))
 	return s.cors(mux)
 }
 

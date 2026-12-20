@@ -1,15 +1,20 @@
 import type { NextConfig } from "next";
 
+const dev = process.env.NODE_ENV !== "production";
 const apiURL = process.env.API_URL ?? "http://localhost:8080";
 
-const config: NextConfig = {
-  output: "standalone",
-  // The browser only talks to this site; /api is forwarded to the Go API,
-  // including the live-room event stream.
-  async rewrites() {
-    return [{ source: "/api/:path*", destination: `${apiURL}/api/:path*` }];
-  },
-  compress: false, // keep Server-Sent Events unbuffered
-};
+// In production the site is exported as plain files and served by the Go
+// server (api/), so the site and /api share one address. In development,
+// `next dev` forwards /api to a locally running Go server instead.
+const config: NextConfig = dev
+  ? {
+      async rewrites() {
+        return [
+          { source: "/api/:path*", destination: `${apiURL}/api/:path*` },
+          { source: "/r/:code", destination: "/r" },
+        ];
+      },
+    }
+  : { output: "export", images: { unoptimized: true } };
 
 export default config;

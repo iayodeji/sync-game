@@ -6,3 +6,4 @@ web/.next/
 web/next-env.d.ts
 *.tsbuildinfo
 api/bin/
+web/out/

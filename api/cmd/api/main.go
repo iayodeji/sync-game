@@ -51,6 +51,7 @@ func run(log *slog.Logger) error {
 		VerifyToken:  env("WA_VERIFY_TOKEN", ""),
 		DevSimulator: dev,
 		CORSOrigin:   env("CORS_ORIGIN", ""),
+		WebDir:       env("WEB_DIR", ""),
 		Log:          log,
 		Hub:          server.NewHub(),
 	}

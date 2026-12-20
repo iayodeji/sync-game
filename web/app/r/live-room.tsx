@@ -1,17 +1,32 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Logo } from "../../logo";
+import { Logo } from "../logo";
 import type { Result, RoomView } from "@/lib/room";
 import { playLink } from "@/lib/site";
 
 type Conn = "connecting" | "live" | "reconnecting" | "missing";
 
-export function LiveRoom({ code }: { code: string }) {
+// roomCode reads the code from /r/CODE (or /r?code=CODE).
+function roomCode(): string {
+  const fromPath = window.location.pathname.match(/^\/r\/([^/]+)/)?.[1];
+  const raw = fromPath ?? new URLSearchParams(window.location.search).get("code") ?? "";
+  return decodeURIComponent(raw).toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 4);
+}
+
+export function LiveRoom() {
+  const [code, setCode] = useState("");
   const [room, setRoom] = useState<RoomView | null>(null);
   const [conn, setConn] = useState<Conn>("connecting");
 
   useEffect(() => {
+    const c = roomCode();
+    if (c.length === 4) setCode(c);
+    else setConn("missing");
+  }, []);
+
+  useEffect(() => {
+    if (!code) return;
     let es: EventSource | null = null;
     let stopped = false;
     // Check the room exists first so a bad code shows a clear message
@@ -48,7 +63,7 @@ export function LiveRoom({ code }: { code: string }) {
           <Logo />
           <span className="muted">/</span>
           <span className="muted">
-            Room {code}
+            {code ? `Room ${code}` : "Live room"}
             {room ? ` · ${room.deck}` : ""}
           </span>
         </div>
@@ -75,7 +90,7 @@ function Missing({ code }: { code: string }) {
   return (
     <div className="card empty">
       <img src="/ink/spider.svg" alt="" />
-      <h2>No game called {code}</h2>
+      <h2>{code ? `No game called ${code}` : "That room link looks wrong"}</h2>
       <p className="muted">Check the link from your WhatsApp chat, or start a new game.</p>
       <a className="btn btn-red" href={playLink()}>Start a game</a>
     </div>

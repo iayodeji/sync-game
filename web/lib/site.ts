@@ -2,7 +2,7 @@
 export const botNumber = (process.env.NEXT_PUBLIC_WA_NUMBER ?? "").replace(/\D/g, "");
 
 export function playLink(): string {
-  return botNumber ? `https://wa.me/${botNumber}?text=play` : "#how-it-works";
+  return botNumber ? `https://wa.me/${botNumber}?text=play` : "/play";
 }
 
 export type DeckCard = { id: string; name: string; tag: string; sample: string; art: string; alt: string };
