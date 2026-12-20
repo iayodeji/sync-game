@@ -83,6 +83,25 @@ func run(log *slog.Logger) error {
 	defer st.Pool.Close()
 	srv.Store = st
 
+	// Startup check: how long the database and Rimbra's API take from here.
+	go func() {
+		start := time.Now()
+		err := st.Pool.Ping(ctx)
+		log.Info("startup check: database", "took_ms", time.Since(start).Milliseconds(), "err", err)
+		if rimbraKey != "" {
+			start = time.Now()
+			req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.rimbra.app/ntf/v1/whatsapp/numbers", nil)
+			req.Header.Set("Authorization", "Bearer "+rimbraKey)
+			resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+			status := 0
+			if err == nil {
+				status = resp.StatusCode
+				resp.Body.Close()
+			}
+			log.Info("startup check: rimbra whatsapp api", "took_ms", time.Since(start).Milliseconds(), "status", status, "err", err)
+		}
+	}()
+
 	go srv.RunSender(ctx)
 	go srv.RunTimers(ctx)
 	go srv.Hub.Listen(ctx, dbURL, func(msg string, args ...any) { log.Warn(msg, args...) })

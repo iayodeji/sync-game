@@ -150,23 +150,32 @@ func (s *Server) receiveRimbra(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad json", http.StatusBadRequest)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	// Answer at once and do the work afterwards: Rimbra gives up on slow
+	// webhooks, and cancelling mid-move would lose it. Duplicates from its
+	// retries are skipped by message ID.
+	w.WriteHeader(http.StatusOK)
+	go s.processRimbra(ev, r.Header.Get("X-Rimbra-Timestamp"), at)
+}
+
+func (s *Server) processRimbra(ev wa.RimbraEvent, timestamp string, at time.Time) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	switch ev.Event {
 	case "message.received":
 		in, ok := ev.Inbound()
 		if !ok {
 			s.Log.Warn("rimbra message without a sender", "fields", ev.Keys())
-			break
-		}
-		if in.ID == "" {
-			in.ID = "rimbra-" + r.Header.Get("X-Rimbra-Timestamp") + "-" + in.From
-		}
-		if err := s.handleInbound(ctx, in, at); err != nil {
-			s.Log.Error("inbound", "err", err)
-			http.Error(w, "retry", http.StatusInternalServerError)
 			return
 		}
+		if in.ID == "" {
+			in.ID = "rimbra-" + timestamp + "-" + in.From
+		}
+		start := time.Now()
+		if err := s.handleInbound(ctx, in, at); err != nil {
+			s.Log.Error("inbound", "err", err, "took_ms", time.Since(start).Milliseconds())
+			return
+		}
+		s.Log.Info("inbound handled", "took_ms", time.Since(start).Milliseconds())
 	case "message.sent":
 		if id := ev.MessageID(); id != "" {
 			if err := s.handleStatus(ctx, wa.Status{MessageID: id, Status: "delivered"}, at); err != nil {
@@ -176,7 +185,6 @@ func (s *Server) receiveRimbra(w http.ResponseWriter, r *http.Request) {
 	case "message.failed":
 		s.Log.Warn("rimbra could not send a message", "id", ev.MessageID(), "error", ev.Data["error"])
 	}
-	w.WriteHeader(http.StatusOK)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

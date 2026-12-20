@@ -53,14 +53,17 @@ func (s *Server) RunSender(ctx context.Context) {
 							s.Log.Warn("save menu", "err", err)
 						}
 					}
-					sendCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
+					sendCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+					start := time.Now()
 					id, err := s.Sender.Send(sendCtx, o.To, o.Msg)
 					cancel()
+					took := time.Since(start).Milliseconds()
 					if err != nil {
-						s.Log.Warn("send failed", "outbox", o.ID, "attempt", o.Attempts+1, "err", err)
+						s.Log.Warn("send failed", "outbox", o.ID, "attempt", o.Attempts+1, "took_ms", took, "err", err)
 						_ = s.Store.MarkFailed(ctx, o.ID, o.Attempts, err.Error())
 						return // keep this player's order: later messages wait for the retry
 					}
+					s.Log.Info("sent", "outbox", o.ID, "took_ms", took)
 					_ = s.Store.MarkSent(ctx, o.ID, id)
 				}
 			})
